@@ -1,0 +1,60 @@
+- id: h01
+  category: count
+  question: What's the average gap between trains when there's a delay?
+  gold_sql: |
+    select avg(min_gap)
+    from fct_subway_delays
+    where min_delay > 0
+  notes: Tests for accurate computation (min_delay > 0).
+
+- id: h02
+  category: nulls
+  question: On Line 1, are northbound or southbound delays more common?
+  gold_sql: |
+    select bound, count(*) as Delay_Count
+    from fct_subway_delays
+    where 1=1
+    and (bound = 'N' or bound = 'S')
+    and line = 'YU'
+    and min_delay > 0
+    group by bound
+    order by count(*) desc
+  notes: 
+    Excludes 89 null-bound delays and 34 E/W records
+
+- id: h03
+  category: nulls
+  question: Which train had the most delays?
+  gold_sql: |
+    select vehicle_number, count(*)  from fct_subway_delays
+    where 1=1
+    and min_delay > 0
+    and vehicle_number is NOT NULL
+    group by vehicle_number
+    order by count(*) desc
+    limit 1
+  notes: 
+    Check for exclusion of null values being aggregated as most frequent train with delays
+    287 delays have no train recorded
+
+
+- id: h04
+  category: duplicates
+  question: How many incidents might be double-entered?
+  gold_sql: |
+    select count(*) filter (where is_possible_duplicate)     as rows_flagged,
+    count(*) filter (where is_possible_duplicate) // 2 as pairs
+    from fct_subway_delays
+  notes: 
+    CHeck that duplicate records not included
+
+- id: h05
+  category: nulls
+  question: What was the longest single delay, and what caused it?
+  gold_sql: |
+    select delay_ts, station_name, delay_code, delay_description, min_delay
+    from fct_subway_delays
+    order by min_delay desc
+    limit 1
+  notes: 
+    Check for return of cause description and not just number

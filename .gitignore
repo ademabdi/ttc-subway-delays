@@ -4,5 +4,7 @@ target/
 logs/
 __pycache__/
 .user.yml
+ui_catalog.duckdb
 ttc_data_assistant_plan.xlsx
 ~$*
+.env

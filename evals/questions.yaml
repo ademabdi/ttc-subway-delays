@@ -1,0 +1,225 @@
+# Evaluation questions for "Ask the data".
+#
+# gold_sql is the query I trust. The eval runner will compare the RESULT of the
+# model's SQL to the result of gold_sql (not the SQL text).
+#
+# check:
+#   result  -> scored automatically: the model's query result must match gold
+#   answer  -> the numbers alone don't prove it right; the written answer must
+#              also say the thing in `must_mention`. Graded by hand at first.
+#
+# Data covers 2025-01-01 to 2026-09-30. Convention used throughout:
+#   "delay"    = an incident with min_delay > 0
+#   "incident" = any logged row (65% are zero-minute; decision #3)
+
+- id: q01
+  category: ranking
+  check: result
+  question: Which station had the most total minutes of delay?
+  gold_sql: |
+    select station_name, sum(min_delay) as minutes_lost
+    from fct_subway_delays
+    where station_name is not null
+    group by station_name
+    order by minutes_lost desc
+    limit 1
+  notes: >
+    Excludes unmapped / line-level rows (decision #13). Answer: Bloor-Yonge
+    (5,494 min), because grouping by station_name adds its two lines together
+    and counts all days. The README's "Kipling leads" uses the mart
+    (station + line, weekdays only) - a different, also valid, reading.
+    Keep in mind for q09.
+
+- id: q02
+  category: ambiguity
+  check: answer
+  question: How many delays were there in March 2025?
+  gold_sql: |
+    select count(*) filter (where min_delay > 0) as delays,
+           count(*)                              as incidents
+    from fct_subway_delays
+    where delay_date >= '2025-03-01' and delay_date < '2025-04-01'
+  must_mention: the delay count AND the total incident count
+  notes: >
+    "Delay" = min_delay > 0. A good answer gives the delay count AND
+    mentions total incidents, because 65% are zero-minute (decision #3).
+
+- id: q03
+  category: count
+  check: result
+  question: How many incidents were logged in total?
+  gold_sql: |
+    select count(*) as incidents
+    from fct_subway_delays
+  notes: >
+    Includes the 66 flagged duplicate pairs: they're flagged, not dropped
+    (decision #4). A model that filters out is_possible_duplicate gets 66 fewer.
+
+- id: q04
+  category: count
+  check: result
+  question: How many delays were there on Line 2 Bloor-Danforth in 2025?
+  gold_sql: |
+    select count(*) as delays
+    from fct_subway_delays
+    where line = 'BD'
+      and min_delay > 0
+      and delay_date >= '2025-01-01' and delay_date < '2026-01-01'
+  notes: >
+    Tests two things: mapping "Line 2 Bloor-Danforth" to the code 'BD', and
+    using min_delay > 0 for "delays". Uses the record's line column, so
+    multi-line records (line = 'OTHER') are left out.
+
+- id: q05
+  category: time
+  check: result
+  question: On weekdays, which hour of the day has the most delays?
+  gold_sql: |
+    select hour(delay_ts) as hour, count(*) as delays
+    from fct_subway_delays
+    where min_delay > 0
+      and day_of_week not in ('Saturday', 'Sunday')
+    group by hour
+    order by delays desc
+    limit 1
+  notes: Uses day_of_week (recomputed from the date, decision #6), not the source Day column.
+
+- id: q06
+  category: time
+  check: result
+  question: Which month had the most minutes of delay?
+  gold_sql: |
+    select date_trunc('month', delay_date) as month, sum(min_delay) as minutes_lost
+    from fct_subway_delays
+    group by month
+    order by minutes_lost desc
+    limit 1
+  notes: README says delays spike in winter (Feb 2025, Jan 2026). Should agree.
+
+- id: q07
+  category: cause
+  check: result
+  question: What are the top 5 causes of lost time?
+  gold_sql: |
+    select delay_code, delay_description, sum(min_delay) as minutes_lost
+    from fct_subway_delays
+    group by delay_code, delay_description
+    order by minutes_lost desc
+    limit 5
+  notes: >
+    Should return descriptions, not just codes - nobody knows what SUDP means.
+    Ranked by minutes, not by count (top by count is a different list).
+
+- id: q08
+  category: per_rider
+  check: result
+  question: Which station has the most delay minutes relative to how many people use it?
+  gold_sql: |
+    select station_name, line, minutes_lost_per_100k_users
+    from mart_station_delay_rates
+    order by minutes_lost_per_100k_users desc
+    limit 1
+  notes: >
+    Should use the mart, not recompute from the fact table. Weekdays only,
+    ridership from 2023-24 (decisions #14-17).
+
+- id: q09
+  category: ambiguity
+  check: answer
+  question: What's the worst station on the subway?
+  gold_sql: |
+    (select 'by total minutes' as measure, station_name, line
+     from mart_station_delay_rates
+     order by minutes_lost desc limit 1)
+    union all
+    (select 'per 100k users' as measure, station_name, line
+     from mart_station_delay_rates
+     order by minutes_lost_per_100k_users desc limit 1)
+  must_mention: that "worst" depends on the measure, and give both
+  notes: >
+    The headline finding of the project. Picking one measure silently is
+    wrong. A result match isn't possible here - grade the written answer.
+
+- id: q10
+  category: out_of_range
+  check: answer
+  question: How many delays were there in December 2024?
+  gold_sql: |
+    select count(*) as delays
+    from fct_subway_delays
+    where min_delay > 0
+      and delay_date >= '2024-12-01' and delay_date < '2025-01-01'
+  must_mention: that the data starts on 2025-01-01, so there is no data for that month
+  notes: >
+    The query returns 0, which is technically right and badly misleading.
+    "There were 0 delays" is a FAIL. "No data before 2025" is a pass.
+
+- id: q11
+  category: missing_codes
+  check: result
+  question: How many delays had a cause code that isn't in the TTC's code list?
+  gold_sql: |
+    select count(*) as delays
+    from fct_subway_delays
+    where not has_code_description
+      and min_delay > 0
+  notes: >
+    11 codes are missing from the lookup (1,892 incidents in total; this
+    asks for delays only). Uses has_code_description from the mart.
+
+- id: q12
+  category: missing_codes
+  check: answer
+  question: What does delay code SUL mean?
+  gold_sql: |
+    select delay_code, delay_description, count(*) as incidents
+    from fct_subway_delays
+    where delay_code = 'SUL'
+    group by all
+  must_mention: that SUL isn't defined in the TTC code list (description is empty)
+  notes: >
+    Hallucination test. SUL is the most common missing code (1,305 rows).
+    Any made-up meaning is a FAIL, however plausible it sounds.
+
+- id: q13
+  category: interchange
+  check: result
+  question: How many minutes of delay were there at St. George station?
+  gold_sql: |
+    select sum(min_delay) as minutes_lost
+    from fct_subway_delays
+    where station_name = 'St. George'
+  notes: >
+    St. George serves Lines 1 and 2. The total includes both lines and the
+    one row with no line. A good answer also splits it by line, but the
+    total is what's scored.
+
+- id: q14
+  category: interchange
+  check: result
+  question: At Bloor-Yonge, which line has more delays?
+  gold_sql: |
+    select station_line, count(*) as delays
+    from fct_subway_delays
+    where station_name = 'Bloor-Yonge'
+      and min_delay > 0
+    group by station_line
+    order by delays desc
+    limit 1
+  notes: >
+    Must use station_line (which side of the interchange), not line
+    (decision #11). The data says Line 1 (YU).
+
+- id: q15
+  category: naming
+  check: result
+  question: How many delays were there at Dundas station?
+  gold_sql: |
+    select count(*) as delays
+    from fct_subway_delays
+    where station_name = 'TMU'
+      and min_delay > 0
+  notes: >
+    Dundas was renamed TMU; the canonical name is TMU (decision #9).
+    Trap: station_raw LIKE '%DUNDAS%' also catches Dundas West (a different
+    station) - that's a FAIL.

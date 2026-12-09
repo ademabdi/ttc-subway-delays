@@ -17,7 +17,7 @@ models:
     description: >
       One row per station + line. Weekday delays relative to weekday station usage
       (Sep 2023 - Aug 2024 ridership applied to 2025-2026 delays; assumes each
-      station's share of riders is stable). BETWEEN rows excluded.
+      station's share of riders is stable). BETWEEN rows included.
     columns:
       - name: weekday_station_usage
         data_tests:
